@@ -700,6 +700,23 @@ body.atlas-detail-active .edge-left,body.atlas-zoomed .edge-left{opacity:0;point
  .catalog-card .catalog-article-link{font-size:11px;min-height:44px}
 }
 
+
+/* TELLUS · cambio globo/mapa continuo, sin saltos de escala en móvil */
+:root{--atlas-crossfade:700ms}
+#atlas-globe-stage{transition:opacity var(--atlas-crossfade) cubic-bezier(.4,0,.2,1),transform var(--atlas-crossfade) cubic-bezier(.22,.6,.3,1)}
+#atlas-globe-stage.atlas-globe-approaching{transform:translate(-50%,-50%) scale(1.035)}
+#atlas-globe-stage.atlas-globe-leaving,#atlas-globe-stage.atlas-globe-arriving{transform:translate(-50%,-50%) scale(1.055)}
+#atlas-detail-surface,#planet-map{transition:opacity var(--atlas-crossfade) cubic-bezier(.4,0,.2,1)}
+#atlas-globe-stage.atlas-globe-approaching,#atlas-globe-stage.atlas-globe-leaving{pointer-events:none}
+#atlas-detail-surface:not(.has-tiles){pointer-events:none}
+@media(max-width:700px){
+ :root{--atlas-crossfade:500ms}
+ #atlas-globe-stage{filter:none;transition:opacity var(--atlas-crossfade) ease-in-out}
+ #atlas-globe-stage.atlas-globe-approaching,#atlas-globe-stage.atlas-globe-leaving,#atlas-globe-stage.atlas-globe-arriving{transform:translate(-50%,-50%) scale(1)}
+ #atlas-detail-surface,#planet-map{transition:opacity var(--atlas-crossfade) ease-in-out}
+}
+@media(prefers-reduced-motion:reduce){#atlas-globe-stage,#atlas-detail-surface,#planet-map{transition:none!important}}
+
 </style></head><body>
 <main id="map-shell" aria-label="TELLUS, atlas interactivo del mundo">
 <div class="star-layer" aria-hidden="true"></div><div id="planet-map" aria-label="Globo cartográfico interactivo"></div>
@@ -755,8 +772,13 @@ map.on('sourcedata',e=>{
  const view=window.atlasFallback?.getView?.();
  if(view){try{map.jumpTo({center:[view.lon,view.lat],zoom:Math.max(.65,Math.min(2.3,1.45+(view.zoom-1)*.8))})}catch(err){console.warn('ATLAS: ajuste inicial de cámara',err)}}
  if(window.atlasDetail)atlasDetail.exit(true);
- surface.classList.add('atlas-map-visible');stage.classList.add('atlas-globe-leaving');
- setTimeout(()=>{if(window.atlasDetail?.active())return;stage.classList.add('hidden');stage.classList.remove('atlas-globe-leaving')},860);
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  if(window.atlasDetail?.active())return;
+  surface.classList.add('atlas-map-visible');
+  stage.classList.remove('atlas-globe-approaching','atlas-globe-arriving');
+  stage.classList.add('atlas-globe-leaving');
+  setTimeout(()=>{if(window.atlasDetail?.active())return;stage.classList.add('hidden');stage.classList.remove('atlas-globe-leaving')},atlasHandoffDuration());
+ }));
  $('#map-mode-note').textContent='SATÉLITE · DESLIZA Y HAZ PINZA PARA ACERCAR';
 });map.on('load',()=>{for(let p of places){let b=document.createElement('button');b.className='map-place'+(p.visited?' visited':'');const label=document.createElement('span');label.className='atlas-marker-label';label.textContent=shortPlaceName(p);label.setAttribute('aria-hidden','true');b.appendChild(label);b.setAttribute('aria-label','Explorar '+p.name);b.title=p.name;b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();const group=mapPinGroups.get(p.id);if(group?.length>1)openNearbyChooser(group);else selectPlace(p,map.getZoom()<3.8)});new maplibregl.Marker({element:b,anchor:'center'}).setLngLat([p.lon,p.lat]).addTo(map);markers.push({p,el:b})}mapReady=true;scheduleMapPinGroups();map.on('move',()=>{scheduleMapPinGroups();const named=map.getZoom()>=3.8;document.body.classList.toggle('atlas-zoomed',named);if(!window.atlasDetail?.active())$('#map-mode-note').textContent=named?'TOCA EL NOMBRE DE UN LUGAR PARA EXPLORAR':'SATÉLITE · DESLIZA Y ACERCA'});map.on('zoomend',scheduleMapPinGroups);});map.on('error',e=>{console.warn('Map tile or style unavailable',e?.error?.message||e)})}catch(err){console.warn(err);document.body.classList.add('offline-globe')}}
 function flyTo(p,zoom=4){if(map && $('#atlas-globe-stage').classList.contains('hidden')){if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)map.jumpTo({center:[p.lon,p.lat],zoom});else map.flyTo({center:[p.lon,p.lat],zoom,speed:1.1,curve:1.12,maxDuration:1550,essential:false})}else if(window.atlasDetail?.active())atlasDetail.enter(p,zoom);else if(window.atlasFallback)atlasFallback.focus(p)}
@@ -1227,6 +1249,7 @@ function createFallbackGlobe(){
 }
 
 
+function atlasHandoffDuration(){return window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:(window.matchMedia('(max-width:700px)').matches?580:780)}
 function createDetailMap(){
  const el=$('#atlas-detail-surface'),note=$('#map-mode-note'),mode=$('#layer-switch');
  const tileLayer=document.createElement('div'),pinLayer=document.createElement('div'),status=document.createElement('div'),credit=document.createElement('div');
@@ -1246,25 +1269,27 @@ function createDetailMap(){
   // No hacer el corte hasta tener varias teselas. Si la red es lenta,
   // empezar el fundido unos instantes después de que llegue la primera.
   const readyTiles=[...tiles.values()].filter(t=>t.loaded && t.img.isConnected && t.img.style.visibility!=='hidden').length;
-  if(readyTiles<4 && performance.now()-firstTileTime<420){
-    if(!loadPaintTimer)loadPaintTimer=setTimeout(()=>{loadPaintTimer=null;showDetails()},140);
+  // Mantener el globo visible hasta tener contenido geográfico suficiente.
+  if(!readyTiles)return;
+  if(readyTiles<Math.min(4,tiles.size) && performance.now()-firstTileTime<850){
+    if(!loadPaintTimer)loadPaintTimer=setTimeout(()=>{loadPaintTimer=null;showDetails()},110);
     return;
   }
   firstReady=true;
   clearTimeout(deadline);clearTimeout(loadPaintTimer);loadPaintTimer=null;
   const stage=$('#atlas-globe-stage');
   el.classList.remove('atlas-detail-returning');
-  // Esperar al siguiente fotograma para que el navegador interpole la opacidad.
+  // Un único punto de partida para fundido y retirada del globo.
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
     if(!enabled)return;
     el.classList.add('has-tiles');
     stage.classList.remove('atlas-globe-approaching','atlas-globe-arriving');
     stage.classList.add('atlas-globe-leaving');
+    clearTimeout(handoffTimer);
+    handoffTimer=setTimeout(()=>{
+      if(enabled&&firstReady){stage.classList.add('hidden');stage.classList.remove('atlas-globe-leaving')}
+    },atlasHandoffDuration());
   }));
-  clearTimeout(handoffTimer);
-  handoffTimer=setTimeout(()=>{
-    if(enabled&&firstReady){stage.classList.add('hidden');stage.classList.remove('atlas-globe-leaving')}
-  },window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:(window.matchMedia('(max-width:700px)').matches?750:910));
   status.textContent='SATÉLITE · DESLIZA Y ACERCA';status.classList.add('quiet');
 }
  function placeTile(entry,center,scale,canvasW,canvasH){
@@ -1372,17 +1397,21 @@ function createDetailMap(){
   stage.classList.remove('hidden','atlas-globe-leaving','atlas-globe-approaching');
   if(wasVisible){
     stage.classList.add('atlas-globe-arriving');
-    // Establecer primero el estado inicial antes de animar hacia el globo.
-    void stage.offsetWidth;
-    requestAnimationFrame(()=>{stage.classList.remove('atlas-globe-arriving');el.classList.add('atlas-detail-returning')});
-    handoffTimer=setTimeout(reset,window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:(window.matchMedia('(max-width:700px)').matches?750:910));
+    // Dos fotogramas evitan forzar un reflow durante la animación de Safari.
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      if(enabled)return;
+      stage.classList.remove('atlas-globe-arriving');
+      el.classList.add('atlas-detail-returning');
+      clearTimeout(handoffTimer);
+      handoffTimer=setTimeout(()=>{if(!enabled)reset()},atlasHandoffDuration());
+    }));
   }else{stage.classList.remove('atlas-globe-arriving');reset()}
   mode.textContent='MAPA';note.textContent='GIRA EL PLANETA · TOCA UN DESTINO';
 }
  function enter(p,zoom=3){
   if(!p)return;
   // Si el mapa ya está abierto, reposicionar sin reiniciar teselas ni la transición.
-  if(enabled&&firstReady){lat=clip(p.lat,-83,83);lon=wrap(p.lon);z=clip(zoom,2.5,19);queueRender();return}
+  if(enabled){if(firstReady){lat=clip(p.lat,-83,83);lon=wrap(p.lon);z=clip(zoom,2.5,19);queueRender()}return}
   clearTimeout(handoffTimer);clearTimeout(loadPaintTimer);clearTimeout(deadline);
   enabled=true;lat=clip(p.lat,-83,83);lon=wrap(p.lon);z=clip(zoom,2.5,19);firstReady=false;firstTileTime=0;loadPaintTimer=null;document.body.classList.add('atlas-detail-active');status.classList.remove('quiet');
   const stage=$('#atlas-globe-stage');
