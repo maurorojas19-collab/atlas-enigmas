@@ -803,7 +803,63 @@ const photoUrl=(file,width=1600)=>file.startsWith('assets/')?'/'+file:'https://c
 const sourceUrl=file=>file.startsWith('assets/chichen/')?'/chichen-itza.html#foto-personal-'+file.split('/').pop().slice(0,2):file.startsWith('assets/luxor/')?'/luxor.html#foto-personal-'+(file.match(/luxor-personal-(\d\d)/)?.[1]||'01'):file.startsWith('assets/hatshepsut/')?'/hatshepsut.html#foto-personal-'+(file.match(/hatshepsut-personal-(\d\d)/)?.[1]||'01'):file.startsWith('assets/giza/')?'/giza.html#foto-personal-'+(file.match(/guiza-personal-(\d\d)/)?.[1]||'01'):file.startsWith('assets/karnak/')?'/karnak.html#foto-personal-'+(file.match(/karnak-personal-(\d\d)/)?.[1]||'01'):'https://commons.wikimedia.org/wiki/File:'+encodeURIComponent(file.replaceAll(' ','_'));
 const photo=(file,alt,cl='')=>`<img class="${cl}" alt="${escapeHtml(alt)}" loading="lazy" src="${photoUrl(file)}" onerror="this.parentElement.classList.add('image-missing');this.remove()">`;
 function tileStyle(mode){if(mode==='mapa')return 'https://tiles.openfreemap.org/styles/fiord';return {version:8,sources:{sat:{type:'raster',tiles:['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2020_3857/default/g/{z}/{y}/{x}.jpg'],minzoom:0,maxzoom:14,tileSize:256,attribution:'Sentinel-2 cloudless © EOX IT Services GmbH'},hires:{type:'raster',tiles:['https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],minzoom:10,maxzoom:19,tileSize:256,attribution:'© Esri, Vantor, Earthstar Geographics & GIS User Community'}},layers:[{id:'space',type:'background',paint:{'background-color':'#071019'}},{id:'satellite',type:'raster',source:'sat',paint:{'raster-fade-duration':350}},{id:'satellite-hd',type:'raster',source:'hires',minzoom:10,paint:{'raster-fade-duration':300,'raster-opacity':['interpolate',['linear'],['zoom'],10,0,11.5,1]}}]}}
-function initMap(){if(map || !window.maplibregl || !maplibregl.supported()){return}try{map=new maplibregl.Map({container:'planet-map',style:tileStyle('satelite'),center:[25,16],zoom:1.45,projection:'globe',minZoom:0.5,maxZoom:19,pitch:0,attributionControl:true,renderWorldCopies:false,dragRotate:false,touchPitch:false,touchZoomRotate:true,dragPan:true,cooperativeGestures:false});map.touchZoomRotate.enable();map.dragPan.enable();map.on('style.load',()=>{map.setProjection({type:'globe'});if(typeof map.setSky==='function')map.setSky({'atmosphere-blend':['interpolate',['linear'],['zoom'],0,1,5,1,7,0]});mapReady=true});let revealed=false;
+
+/* Zoom táctil de TELLUS: la pinza debe seguir al usuario, nunca teletransportarlo. */
+function installAtlasTouchPinch(m){
+ if(!window.matchMedia('(pointer: coarse)').matches)return;
+ const surface=m.getCanvasContainer();
+ if(!surface)return;
+ m.touchZoomRotate.disable();
+ let gesture=null,frame=0;
+ const distance=touches=>Math.hypot(
+  touches[0].clientX-touches[1].clientX,
+  touches[0].clientY-touches[1].clientY
+ );
+ function stopFrame(){if(frame)cancelAnimationFrame(frame);frame=0}
+ function start(e){
+  if(e.touches.length!==2)return;
+  const d=distance(e.touches);
+  if(d<12)return;
+  m.stop();finishAtlasJourney();m.dragPan.disable();stopFrame();
+  const bounds=surface.getBoundingClientRect();
+  const x=(e.touches[0].clientX+e.touches[1].clientX)/2-bounds.left;
+  const y=(e.touches[0].clientY+e.touches[1].clientY)/2-bounds.top;
+  gesture={initialDistance:d,initialZoom:m.getZoom(),target:m.getZoom(),anchor:m.unproject([x,y])};
+  e.preventDefault();
+ }
+ function step(){
+  frame=0;
+  if(!gesture)return;
+  const current=m.getZoom(),diff=gesture.target-current;
+  if(Math.abs(diff)<.004)return;
+  const next=current+diff*.24;
+  m.jumpTo({zoom:next,around:gesture.anchor});
+  if(gesture&&Math.abs(gesture.target-m.getZoom())>=.004)frame=requestAnimationFrame(step);
+ }
+ function move(e){
+  if(!gesture||e.touches.length!==2)return;
+  e.preventDefault();
+  const d=distance(e.touches);
+  if(d<12)return;
+  // 65% de la sensibilidad nativa para evitar saltos ante separaciones pequeñas.
+  gesture.target=Math.max(m.getMinZoom(),Math.min(m.getMaxZoom(),
+   gesture.initialZoom+Math.log2(d/gesture.initialDistance)*.65));
+  if(!frame)frame=requestAnimationFrame(step);
+ }
+ function end(e){
+  if(!gesture||e.touches.length>=2)return;
+  const finalZoom=gesture.target,anchor=gesture.anchor;
+  gesture=null;stopFrame();
+  m.easeTo({zoom:finalZoom,around:anchor,duration:340,easing:t=>1-Math.pow(1-t,3),essential:false});
+  m.dragPan.enable();
+ }
+ surface.addEventListener('touchstart',start,{passive:false});
+ surface.addEventListener('touchmove',move,{passive:false});
+ surface.addEventListener('touchend',end,{passive:true});
+ surface.addEventListener('touchcancel',end,{passive:true});
+}
+
+function initMap(){if(map || !window.maplibregl || !maplibregl.supported()){return}try{map=new maplibregl.Map({container:'planet-map',style:tileStyle('satelite'),center:[25,16],zoom:1.45,projection:'globe',minZoom:0.5,maxZoom:19,pitch:0,attributionControl:true,renderWorldCopies:false,dragRotate:false,touchPitch:false,touchZoomRotate:true,dragPan:true,cooperativeGestures:false});map.touchZoomRotate.enable();map.dragPan.enable();installAtlasTouchPinch(map);map.on('style.load',()=>{map.setProjection({type:'globe'});if(typeof map.setSky==='function')map.setSky({'atmosphere-blend':['interpolate',['linear'],['zoom'],0,1,5,1,7,0]});mapReady=true});let revealed=false;
 map.on('sourcedata',e=>{
  if(e.sourceId!=='sat'||!e.isSourceLoaded||revealed||window.atlasDetail?.active())return;
  revealed=true;
@@ -1310,6 +1366,7 @@ function createFallbackGlobe(){
  }
  function resize(){const n=clamp(Math.round(host.getBoundingClientRect().width*Math.min(devicePixelRatio||1,1.2)),210,430);if(n!==canvas.width){canvas.width=n;canvas.height=n}draw()}
  function focus(p){state.lon=wrap(p.lon);state.lat=clamp(p.lat,-75,75);state.z=1.09;draw()}
+ let globePinch=null;
  function handOffDetail(){
   if(state.z<1.29||!window.atlasDetail||window.atlasDetail.active())return;
   if(map&&host.classList.contains('hidden'))return;
@@ -1322,30 +1379,42 @@ function createFallbackGlobe(){
   draw();handOffDetail();
  }
  const contacts=new Map();let dragStart=null;
- canvas.addEventListener('pointerdown',e=>{e.preventDefault();canvas.setPointerCapture(e.pointerId);contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});dragStart={x:e.clientX,y:e.clientY}});
+ canvas.addEventListener('pointerdown',e=>{
+  e.preventDefault();
+  canvas.setPointerCapture(e.pointerId);
+  contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  dragStart={x:e.clientX,y:e.clientY};
+  if(contacts.size===2){
+   const v=[...contacts.values()];
+   globePinch={distance:Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y),zoom:state.z};
+  }
+ });
  canvas.addEventListener('pointermove',e=>{
   const prev=contacts.get(e.pointerId);
   if(!prev)return;
   e.preventDefault();
   if(window.atlasDetail?.active())return;
+  contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(contacts.size===1){
    const dx=e.clientX-prev.x,dy=e.clientY-prev.y;
    state.lon=wrap(state.lon-dx*.48/state.z);
    state.lat=clamp(state.lat+dy*.43/state.z,-76,76);
-  }else{
-   const other=[...contacts.entries()].find(([id])=>id!==e.pointerId)?.[1];
-   if(other){
-    const distance=Math.hypot(e.clientX-other.x,e.clientY-other.y);
-    const priorDistance=Math.hypot(prev.x-other.x,prev.y-other.y);
-    if(priorDistance>8)state.z=clamp(state.z*distance/priorDistance,.83,1.42);
-   }
+  }else if(contacts.size===2&&globePinch&&globePinch.distance>8){
+   const v=[...contacts.values()];
+   const d=Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y);
+   const goal=clamp(globePinch.zoom*Math.pow(d/globePinch.distance,.65),.83,1.42);
+   state.z+=(goal-state.z)*.42;
   }
-  contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(state.frame)cancelAnimationFrame(state.frame);
   state.frame=requestAnimationFrame(draw);
-  handOffDetail();
  });
- for(const ev of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(ev,e=>contacts.delete(e.pointerId));
+ for(const ev of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(ev,e=>{
+  const hadPinch=Boolean(globePinch);
+  contacts.delete(e.pointerId);
+  if(contacts.size<2)globePinch=null;
+  // El mapa sólo toma el control cuando se levantan los dedos, nunca en mitad de la pinza.
+  if(!contacts.size&&hadPinch&&state.z>=1.29)requestAnimationFrame(handOffDetail);
+ });
  canvas.addEventListener('wheel',e=>{e.preventDefault();zoomBy(e.deltaY<0?1.12:1/1.12)},{passive:false});
  canvas.addEventListener('keydown',e=>{if(e.key==='ArrowLeft')state.lon=wrap(state.lon+12);if(e.key==='ArrowRight')state.lon=wrap(state.lon-12);if(e.key==='ArrowUp')state.lat=clamp(state.lat-10,-75,75);if(e.key==='ArrowDown')state.lat=clamp(state.lat+10,-75,75);draw()});
  const initTex=()=>{if(!pic.naturalWidth)return;try{const temp=document.createElement('canvas');temp.width=pic.naturalWidth;temp.height=pic.naturalHeight;const c=temp.getContext('2d',{willReadFrequently:true});c.drawImage(pic,0,0);state.texture=c.getImageData(0,0,temp.width,temp.height).data;state.tw=temp.width;state.th=temp.height;resize()}catch(e){console.warn('Texture failed',e)}};
@@ -1364,7 +1433,7 @@ function createDetailMap(){
  credit.id='detail-credit';credit.className='detail-credit';credit.textContent='Sentinel-2 cloudless © EOX / Copernicus';credit.setAttribute('aria-label','Créditos de la cartografía');
  el.replaceChildren(tileLayer,pinLayer,status,credit);
  const tiles=new Map(),drag=new Map(),detailButtons=new Map();
- let enabled=false,lat=12,lon=29,z=3,firstReady=false,deadline=null,loadPaintTimer=null,handoffTimer=null,firstTileTime=0,renderFrame=0,flightFrame=0,pendingZoom=null;
+ let enabled=false,lat=12,lon=29,z=3,firstReady=false,deadline=null,loadPaintTimer=null,handoffTimer=null,firstTileTime=0,renderFrame=0,flightFrame=0,pendingZoom=null,pinchFrame=0,pinchGesture=null,pinchGoal=3;
  const clip=(v,a,b)=>Math.min(b,Math.max(a,v)),wrap=v=>((v+540)%360)-180;
  const world=zoom=>256*Math.pow(2,zoom);
  const merc=(lo,la,zoom)=>{const a=clip(la,-85.05,85.05)*Math.PI/180,n=world(zoom);return{x:(lo+180)/360*n,y:(1-Math.asinh(Math.tan(a))/Math.PI)/2*n}};
@@ -1510,7 +1579,7 @@ function createDetailMap(){
  }
  function exit(quiet=false){
   const wasVisible=firstReady;
-  enabled=false;finishAtlasJourney();clearTimeout(deadline);clearTimeout(loadPaintTimer);clearTimeout(handoffTimer);cancelAnimationFrame(renderFrame);cancelAnimationFrame(flightFrame);renderFrame=0;flightFrame=0;pendingZoom=null;drag.clear();loadPaintTimer=null;document.body.classList.remove('atlas-detail-active');
+  enabled=false;finishAtlasJourney();clearTimeout(deadline);clearTimeout(loadPaintTimer);clearTimeout(handoffTimer);cancelAnimationFrame(renderFrame);cancelAnimationFrame(flightFrame);cancelAnimationFrame(pinchFrame);renderFrame=0;flightFrame=0;pinchFrame=0;pinchGesture=null;pendingZoom=null;drag.clear();loadPaintTimer=null;document.body.classList.remove('atlas-detail-active');
   const stage=$('#atlas-globe-stage');
   const reset=()=>{el.classList.add('hidden');el.classList.remove('has-tiles','dragging','atlas-detail-returning');for(const t of tiles.values())t.img.remove();tiles.clear();for(const b of detailButtons.values())b.remove();detailButtons.clear();firstReady=false;firstTileTime=0;};
   if(quiet){reset();mode.textContent='MAPA';note.textContent='GIRA EL PLANETA · TOCA UN DESTINO';return}
@@ -1543,27 +1612,63 @@ function createDetailMap(){
   status.textContent='ACERCÁNDONOS AL DESTINO…';render();
   deadline=setTimeout(()=>{if(enabled&&!firstReady){exit();note.textContent='SIN CONEXIÓN A MAPA DETALLADO · USA EL GLOBO O LA BÚSQUEDA'}},13000);
  }
- function zoom(by){if(!enabled)return;if(z+by<2.5){exit();return}finishAtlasJourney();cancelAnimationFrame(flightFrame);flightFrame=0;pendingZoom=null;z=clip(z+by,2.5,19);queueRender()}
+ function zoom(by){
+  if(!enabled)return;
+  if(z+by<2.5){exit();return}
+  finishAtlasJourney();
+  cancelAnimationFrame(flightFrame);flightFrame=0;pendingZoom=null;
+  cancelAnimationFrame(pinchFrame);pinchFrame=0;pinchGesture=null;
+  z=clip(z+by,2.5,19);queueRender();
+ }
+ function easePinch(){
+  pinchFrame=0;
+  if(!enabled)return;
+  const difference=pinchGoal-z;
+  if(Math.abs(difference)<.004){z=pinchGoal;queueRender();return}
+  z=clip(z+difference*.3,2.5,19);
+  queueRender();
+  pinchFrame=requestAnimationFrame(easePinch);
+ }
+ function startPinch(){
+  if(drag.size!==2)return;
+  const v=[...drag.values()];
+  pinchGesture={distance:Math.hypot(v[0].x-v[1].x,v[0].y-v[1].y),zoom:z};
+  pinchGoal=z;
+  cancelAnimationFrame(pinchFrame);pinchFrame=0;
+  cancelAnimationFrame(flightFrame);flightFrame=0;pendingZoom=null;
+ }
  function pan(dx,dy){if(!enabled)return;const level=Math.floor(z),scale=Math.pow(2,z-level),p=merc(lon,lat,level),q=unmerc(p.x-dx/scale,p.y-dy/scale,level);
   lon=q.lon;lat=clip(q.lat,-83,83);queueRender();}
- el.addEventListener('pointerdown',e=>{if(!enabled||e.target.closest('button'))return;finishAtlasJourney();e.preventDefault();el.setPointerCapture(e.pointerId);drag.set(e.pointerId,{x:e.clientX,y:e.clientY});el.classList.add('dragging')});
+ el.addEventListener('pointerdown',e=>{
+  if(!enabled||e.target.closest('button'))return;
+  finishAtlasJourney();e.preventDefault();
+  el.setPointerCapture(e.pointerId);
+  drag.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(drag.size===2)startPinch();
+  el.classList.add('dragging');
+ });
  el.addEventListener('pointermove',e=>{
   const prev=drag.get(e.pointerId);if(!prev)return;
   e.preventDefault();
   const before=[...drag.values()];
   drag.set(e.pointerId,{x:e.clientX,y:e.clientY});
   const after=[...drag.values()];
-  if(after.length===1)pan(e.clientX-prev.x,e.clientY-prev.y);
-  else if(after.length===2&&before.length===2){
-   const previousDistance=Math.hypot(before[0].x-before[1].x,before[0].y-before[1].y);
-   const distance=Math.hypot(after[0].x-after[1].x,after[0].y-after[1].y);
-   const middle0={x:(before[0].x+before[1].x)/2,y:(before[0].y+before[1].y)/2};
-   const middle1={x:(after[0].x+after[1].x)/2,y:(after[0].y+after[1].y)/2};
-   if(previousDistance>8&&distance>8)zoom(Math.log2(distance/previousDistance));
-   pan(middle1.x-middle0.x,middle1.y-middle0.y);
+  if(after.length===1){
+   pan(e.clientX-prev.x,e.clientY-prev.y);
+  }else if(after.length===2&&before.length===2){
+   const midpoint0={x:(before[0].x+before[1].x)/2,y:(before[0].y+before[1].y)/2};
+   const midpoint1={x:(after[0].x+after[1].x)/2,y:(after[0].y+after[1].y)/2};
+   if(pinchGesture?.distance>8){
+    const distance=Math.hypot(after[0].x-after[1].x,after[0].y-after[1].y);
+    if(distance>8){
+     pinchGoal=clip(pinchGesture.zoom+Math.log2(distance/pinchGesture.distance)*.65,2.5,19);
+     if(!pinchFrame)pinchFrame=requestAnimationFrame(easePinch);
+    }
+   }
+   pan(midpoint1.x-midpoint0.x,midpoint1.y-midpoint0.y);
   }
  });
- for(const event of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(event,e=>{drag.delete(e.pointerId);if(!drag.size)el.classList.remove('dragging')});
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(event,e=>{drag.delete(e.pointerId);if(drag.size<2)pinchGesture=null;if(!drag.size)el.classList.remove('dragging')});
  el.addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY<0?.4:-.4)},{passive:false});
  el.addEventListener('dblclick',e=>{e.preventDefault();zoom(.85)});
  window.addEventListener('resize',()=>{if(enabled)queueRender()},{passive:true});
