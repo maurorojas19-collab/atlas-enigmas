@@ -1411,9 +1411,11 @@ function createFallbackGlobe(){
  for(const ev of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(ev,e=>{
   const hadPinch=Boolean(globePinch);
   contacts.delete(e.pointerId);
-  if(contacts.size<2)globePinch=null;
-  // El mapa sólo toma el control cuando se levantan los dedos, nunca en mitad de la pinza.
-  if(!contacts.size&&hadPinch&&state.z>=1.29)requestAnimationFrame(handOffDetail);
+  // Conservar el estado entre la salida del primer y segundo dedo.
+  if(!contacts.size){
+   globePinch=null;
+   if(hadPinch&&state.z>=1.29)requestAnimationFrame(handOffDetail);
+  }
  });
  canvas.addEventListener('wheel',e=>{e.preventDefault();zoomBy(e.deltaY<0?1.12:1/1.12)},{passive:false});
  canvas.addEventListener('keydown',e=>{if(e.key==='ArrowLeft')state.lon=wrap(state.lon+12);if(e.key==='ArrowRight')state.lon=wrap(state.lon-12);if(e.key==='ArrowUp')state.lat=clamp(state.lat-10,-75,75);if(e.key==='ArrowDown')state.lat=clamp(state.lat+10,-75,75);draw()});
