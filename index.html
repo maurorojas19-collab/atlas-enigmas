@@ -717,6 +717,44 @@ body.atlas-detail-active .edge-left,body.atlas-zoomed .edge-left{opacity:0;point
 }
 @media(prefers-reduced-motion:reduce){#atlas-globe-stage,#atlas-detail-surface,#planet-map{transition:none!important}}
 
+
+/* TELLUS · viaje geográfico, sin bloquear gestos ni fichas */
+#atlas-journey{
+ position:absolute;inset:0;z-index:11;pointer-events:none;
+ opacity:0;visibility:hidden;transition:opacity 300ms ease,visibility 300ms ease;
+ --journey-duration:2900ms;
+}
+#atlas-journey.is-visible{opacity:1;visibility:visible}
+.atlas-journey-caption{
+ position:absolute;left:50%;top:clamp(100px,17svh,178px);width:max-content;max-width:min(350px,calc(100vw - 100px));
+ transform:translate(-50%,-7px);text-align:center;
+ padding:13px clamp(18px,3vw,25px) 14px;background:#061321d6;
+ border:1px solid #c9ac7760;border-radius:11px;
+ box-shadow:0 13px 48px #0006;
+ color:#f4e8d2;-webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);
+}
+.atlas-journey-eyebrow{display:block;font:700 9px/1.5 'DM Sans',sans-serif;letter-spacing:.2em;color:#dbc08e;text-transform:uppercase}
+.atlas-journey-name{display:block;font:400 clamp(16px,2vw,22px)/1.3 'Libre Baskerville',Georgia,serif;margin:6px 0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.atlas-journey-track{display:block;height:2px;width:min(210px,53vw);margin:0 auto;background:#e5c99735;overflow:hidden;border-radius:4px}
+.atlas-journey-track:after{content:'';display:block;width:100%;height:100%;background:#e6c58c;transform:scaleX(0);transform-origin:left center;transition:transform 0ms}
+#atlas-journey.is-visible .atlas-journey-track:after{transform:scaleX(1);transition:transform var(--journey-duration) cubic-bezier(.32,0,.5,1)}
+.atlas-journey-focus{
+ position:absolute;left:50%;top:50%;width:128px;height:128px;border:1px solid #ebd2a64c;
+ border-radius:50%;transform:translate(-50%,-50%) scale(1.7);
+ opacity:0;transition:transform var(--journey-duration) cubic-bezier(.2,.6,.24,1),opacity 420ms ease;
+ box-shadow:0 0 0 20px #d7b88a09,inset 0 0 30px #091a2815;
+}
+.atlas-journey-focus:before,.atlas-journey-focus:after{content:'';position:absolute;background:#f6dfb47a}
+.atlas-journey-focus:before{width:1px;height:19px;top:-10px;left:50%}
+.atlas-journey-focus:after{height:1px;width:19px;top:50%;right:-10px}
+#atlas-journey.is-visible .atlas-journey-focus{opacity:.8;transform:translate(-50%,-50%) scale(.9)}
+@media(max-width:700px){
+ .atlas-journey-caption{top:max(110px,15svh);max-width:calc(100vw - 108px);padding:11px 15px 12px}
+ .atlas-journey-name{font-size:16px;margin:4px 0 9px}
+ .atlas-journey-focus{width:92px;height:92px}
+}
+@media(prefers-reduced-motion:reduce){#atlas-journey{display:none!important}}
+
 </style></head><body>
 <main id="map-shell" aria-label="TELLUS, atlas interactivo del mundo">
 <div class="star-layer" aria-hidden="true"></div><div id="planet-map" aria-label="Globo cartográfico interactivo"></div>
@@ -727,6 +765,7 @@ body.atlas-detail-active .edge-left,body.atlas-zoomed .edge-left{opacity:0;point
 <div id="atlas-detail-surface" class="hidden" aria-label="Mapa geográfico con zoom y gestos táctiles"></div><div id="atlas-globe-stage" role="region" aria-label="Globo terráqueo giratorio interactivo con los destinos"><canvas id="atlas-globe-canvas" aria-label="Gira el planeta con el dedo; toca los puntos de interés" tabindex="0"></canvas><div id="atlas-globe-pins"></div></div>
 <div class="map-error" id="map-error" hidden></div><div id="map-mode-note">GIRA EL PLANETA · TOCA UN DESTINO</div>
 <div class="map-note" id="map-note">DESLIZA EL PLANETA · DESCUBRE LOS LUGARES · EXPLORA SUS HISTORIAS</div>
+<div id="atlas-journey" aria-hidden="true"><div class="atlas-journey-focus"></div><div class="atlas-journey-caption"><span class="atlas-journey-eyebrow" id="atlas-journey-kicker">VIAJANDO AL DESTINO</span><strong class="atlas-journey-name" id="atlas-journey-title">Explorando el territorio</strong><span class="atlas-journey-track"></span></div></div>
 <aside class="preview" id="preview" aria-live="polite"><button class="preview-close" id="preview-close" aria-label="Cerrar ficha">×</button><div class="preview-photo"><img id="preview-image" alt="Fotografía del lugar"></div><div class="preview-body"><span class="eyebrow" id="preview-index">EXPEDICIÓN</span><h2 id="preview-title">Un lugar</h2><p id="preview-lead"></p><div class="preview-meta"><span id="preview-region"></span><span id="preview-visited" class="memory-indicator"></span></div><div class="preview-personal-actions"><button type="button" id="save-place" aria-pressed="false" class="favorite-chip">♡ Guardar favorito</button><button type="button" id="mark-visited" aria-pressed="false" class="visited-chip">✓ Marcar visitado</button></div><div class="preview-actions"><button class="ui-button" id="go-exhibit">LEER EXPEDICIÓN ↗</button><button class="ui-button secondary" id="fly-detail">VER DE CERCA</button></div><a id="preview-direct-link" class="preview-direct-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Abrir reportaje original con fotografías ↗</a><p class="photo-credit">Fotografías de archivo: fuentes y licencias dentro de cada exposición.</p></div></aside>
 <aside id="nearby-chooser" class="nearby-chooser" role="dialog" aria-modal="false" aria-labelledby="nearby-heading" aria-hidden="true">
   <div class="nearby-top"><div><span class="nearby-kicker">LUGARES CERCANOS</span><h2 id="nearby-heading">Elige un destino</h2></div><button type="button" id="nearby-close" class="nearby-close" aria-label="Cerrar lugares cercanos">×</button></div>
@@ -781,20 +820,45 @@ map.on('sourcedata',e=>{
  }));
  $('#map-mode-note').textContent='SATÉLITE · DESLIZA Y HAZ PINZA PARA ACERCAR';
 });map.on('load',()=>{for(let p of places){let b=document.createElement('button');b.className='map-place'+(p.visited?' visited':'');const label=document.createElement('span');label.className='atlas-marker-label';label.textContent=shortPlaceName(p);label.setAttribute('aria-hidden','true');b.appendChild(label);b.setAttribute('aria-label','Explorar '+p.name);b.title=p.name;b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();const group=mapPinGroups.get(p.id);if(group?.length>1)openNearbyChooser(group);else selectPlace(p,map.getZoom()<3.8)});new maplibregl.Marker({element:b,anchor:'center'}).setLngLat([p.lon,p.lat]).addTo(map);markers.push({p,el:b})}mapReady=true;scheduleMapPinGroups();map.on('move',()=>{scheduleMapPinGroups();const named=map.getZoom()>=3.8;document.body.classList.toggle('atlas-zoomed',named);if(!window.atlasDetail?.active())$('#map-mode-note').textContent=named?'TOCA EL NOMBRE DE UN LUGAR PARA EXPLORAR':'SATÉLITE · DESLIZA Y ACERCA'});map.on('zoomend',scheduleMapPinGroups);});map.on('error',e=>{console.warn('Map tile or style unavailable',e?.error?.message||e)})}catch(err){console.warn(err);document.body.classList.add('offline-globe')}}
+
+let atlasJourneyTimer=0,atlasJourneyToken=0;
+function beginAtlasJourney(p,duration){
+ const cue=$('#atlas-journey');
+ if(!cue||window.matchMedia('(prefers-reduced-motion: reduce)').matches)return 0;
+ const token=++atlasJourneyToken;
+ clearTimeout(atlasJourneyTimer);
+ cue.classList.remove('is-visible');
+ const name=p?.name?shortPlaceName(p):'Explorando el territorio';
+ $('#atlas-journey-kicker').textContent=p?.name?'ACERCÁNDONOS A':'EXPLORANDO';
+ $('#atlas-journey-title').textContent=name;
+ cue.style.setProperty('--journey-duration',duration+'ms');
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{if(token===atlasJourneyToken)cue.classList.add('is-visible')}));
+ atlasJourneyTimer=setTimeout(()=>finishAtlasJourney(token),duration+450);
+ return token;
+}
+function finishAtlasJourney(token=atlasJourneyToken){
+ if(token!==atlasJourneyToken)return;
+ clearTimeout(atlasJourneyTimer);
+ $('#atlas-journey')?.classList.remove('is-visible');
+}
+
 function flyTo(p,zoom=4){
  if(!p)return;
  if(map&&$('#atlas-globe-stage').classList.contains('hidden')){
   const target=[p.lon,p.lat],reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if(reduced){map.jumpTo({center:target,zoom});return}
+  if(reduced){finishAtlasJourney();map.jumpTo({center:target,zoom});return}
   const center=map.getCenter();
   const longitudeGap=Math.abs(((p.lon-center.lng+540)%360)-180);
   const latitudeGap=Math.abs(p.lat-center.lat);
   const zoomGap=Math.abs(zoom-map.getZoom());
   const longJourney=longitudeGap>28||latitudeGap>20;
-  const duration=zoomGap>5?2300:(longJourney?2050:1450);
+  const duration=zoomGap>=5?3150:(longJourney?2850:Math.max(1900,2150+zoomGap*140));
   const easing=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
-  // MapLibre maxDuration can make a long flight instantaneous: use explicit duration.
-  if(longJourney)map.flyTo({center:target,zoom,duration,curve:1.16,easing,essential:false});
+  const showJourney=zoom>map.getZoom()+1.4||longJourney;
+  const token=showJourney?beginAtlasJourney(p,duration):0;
+  if(token)map.once('moveend',()=>finishAtlasJourney(token));
+  // Camera movement is the journey: no artificial delay or instantaneous jump.
+  if(longJourney||zoomGap>3)map.flyTo({center:target,zoom,duration,curve:1.42,easing,essential:false});
   else map.easeTo({center:target,zoom,duration,easing,essential:false});
  }else if(window.atlasDetail?.active())atlasDetail.enter(p,zoom);
  else if(window.atlasFallback)atlasFallback.focus(p);
@@ -854,7 +918,7 @@ function updateReadingProgress(){
   bar.style.transform='scaleX('+(percentage/100)+')';
   bar.setAttribute('aria-valuenow',String(percentage));
 }
-function openExhibit(p){if(!p)return;activeExhibit=p;photoIndex=0;setArticleLink('#expo-direct-link',p);updatePersonalControls();let chapters=p.sections;let imgs=p.gallery.length?p.gallery:[[p.image,'Fotografía documental']];let head=photo(p.image,p.name);let prose=editorialStories[p.id] || (editorialOpeners[p.id] ? [editorialOpeners[p.id],...(editorialExtras[p.id]||[]),...p.sections.map(x=>x[1]).filter(x=>!x.startsWith('Esta exposición introductoria')&&!x.startsWith('La historia del sitio'))] : p.sections.map(x=>x[1]));
+function openExhibit(p){if(!p)return;finishAtlasJourney();activeExhibit=p;photoIndex=0;setArticleLink('#expo-direct-link',p);updatePersonalControls();let chapters=p.sections;let imgs=p.gallery.length?p.gallery:[[p.image,'Fotografía documental']];let head=photo(p.image,p.name);let prose=editorialStories[p.id] || (editorialOpeners[p.id] ? [editorialOpeners[p.id],...(editorialExtras[p.id]||[]),...p.sections.map(x=>x[1]).filter(x=>!x.startsWith('Esta exposición introductoria')&&!x.startsWith('La historia del sitio'))] : p.sections.map(x=>x[1]));
 let narrative=`<section class="expo-story"><div class="expo-story-header"><span class="story-kicker">CRÓNICA HISTÓRICA · ${escapeHtml(p.country)} · ${escapeHtml(p.period)}</span><h2>${escapeHtml(p.label)}</h2><p class="story-lead">${escapeHtml(p.lead)}</p></div>${(p.id==='seti'||p.id==='giza'||p.id==='karnak'||p.id==='hatshepsut'||p.id==='luxor'||p.id==='petra'||p.id==='gobekli'||p.id==='caral'||p.id==='chichen'||p.id==='nanmadol'||p.id==='angkor'||p.id==='derinkuyu'||p.id==='mohenjo')?`<div class="story-body seti-complete-body" id="${p.id}-complete-report"><p class="seti-loading" role="status">Abriendo la investigación completa…</p></div>`:`<div class="story-body">${prose.map((para,i)=>`<p>${escapeHtml(para)}</p>${(i===1||i===Math.floor(prose.length*.72))&&imgs.length>1?`<figure>${photo(imgs[Math.min(i,imgs.length-1)][0],imgs[Math.min(i,imgs.length-1)][1])}<figcaption>${escapeHtml(imgs[Math.min(i,imgs.length-1)][1])} · Fotografía documental</figcaption></figure>`:''}`).join('')}</div><div class="story-source">Investigación documental: <a href="${p.source}" target="_blank" rel="noopener noreferrer">consultar referencia principal ↗</a></div>`}</section>`;let gallery=imgs.map((a,i)=>`<button data-photo="${i}" aria-label="Ver fotografía ${i+1}" aria-pressed="${i===0}">${photo(a[0],a[1])}</button>`).join('');$('#expo-content').innerHTML=`<section class="expo-hero">${head}<div class="expo-hero-content"><span class="eyebrow">${escapeHtml(p.country)} · ${escapeHtml(p.period)}</span><h1>${escapeHtml(p.name)}</h1><p>${escapeHtml(p.subtitle)}</p><span class="expo-scroll">DESLIZA PARA RECORRER LA EXPOSICIÓN ↓</span></div></section>${narrative}${(p.id==='seti'||p.id==='giza'||p.id==='karnak'||p.id==='hatshepsut'||p.id==='luxor'||p.id==='caral'||p.id==='chichen'||p.id==='nanmadol'||p.id==='angkor'||p.id==='derinkuyu'||p.id==='mohenjo')?'':`<section class="expo-still">${photo(imgs[(imgs.length-1)][0],p.name)}<blockquote>El pasado no está detrás de nosotros. Permanece en los lugares que todavía podemos recorrer.</blockquote></section>`}<section class="expo-gallery"><span class="eyebrow" style="color:#a17842">ARCHIVO VISUAL</span><h2>Detente a mirar.</h2><div class="gallery-stage" id="gallery-stage"><span class="placeholder">Abriendo el archivo fotográfico…</span><img id="gallery-large" alt="Fotografía del lugar"></div><div id="gallery-rail" class="gallery-rail">${gallery}</div><div class="gallery-description"><span id="gallery-caption">Archivo documental</span><a id="gallery-source" href="#" target="_blank" rel="noopener noreferrer">Ver fotografía, autoría y licencia ↗</a></div>${(p.id==='seti'||p.id==='giza'||p.id==='karnak'||p.id==='hatshepsut'||p.id==='luxor')?'<div class="gallery-reading-note" id="gallery-reading-note" data-giza="'+(p.id==='giza'?'true':'false')+'"><strong>Qué observar</strong>La fotografía es una fuente documental: observa sus detalles y consulta la autoría.</div>':''}</section><section class="expo-personal"><div><span class="eyebrow">ARCHIVO PERSONAL · PRIVADO</span><h2>Mi huella en este lugar.</h2><p>Tu memoria también pertenece al recorrido. Guarda una nota de viaje y una fotografía personal. Se almacenan solo en este navegador durante el prototipo.</p></div><div class="personal-content"><label for="visit-note">Mi recuerdo</label><textarea id="visit-note" placeholder="Lo que sentí al estar aquí…"></textarea><label for="visit-photo">Mi fotografía (opcional)</label><input type="file" id="visit-photo" accept="image/*"><img id="visit-photo-preview" hidden alt="Mi recuerdo en este lugar"><button class="ui-button" style="margin-top:15px" id="save-memory" type="button">GUARDAR RECUERDO</button><div class="save-status" id="memory-status">Solo visible en este dispositivo · sin servidor</div></div></section><section class="expo-end"><span class="eyebrow" style="color:#977044">FIN DE LA EXPOSICIÓN ${p.vol}</span><h2>Vuelve al mundo.</h2><p>Quedan otros lugares esperando ser descubiertos.</p><button type="button" id="expo-exit-bottom">REGRESAR AL GLOBO ↗</button><span class="footer-tag">TELLUS · ARCHIVO DE EXPLORACIONES</span><p style="margin-top:20px;font-size:12px"><a target="_blank" rel="noopener" href="${p.source}">Fuente principal del expediente ↗</a></p></section>`;$('#exhibition').classList.add('open');document.body.classList.add('exhibition-open');$('#exhibition').scrollTop=0;requestAnimationFrame(updateReadingProgress);$('#expo-count').textContent='EXPOSICIÓN '+p.vol+' / '+places.length;$('#expo-exit-bottom').addEventListener('click',closeExhibit);$('#gallery-rail').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>setPhoto(p,Number(b.dataset.photo))));setPhoto(p,0);initMemory(p);if(p.id==='seti')loadSetiCompleteReport();if(p.id==='giza')loadGizaCompleteReport();if(p.id==='karnak')loadKarnakCompleteReport();if(p.id==='hatshepsut')loadHatshepsutCompleteReport();if(p.id==='luxor')loadLuxorCompleteReport();if(p.id==='petra')loadPetraCompleteReport();if(p.id==='gobekli')loadGobekliCompleteReport();if(p.id==='caral')loadCaralCompleteReport();if(p.id==='chichen')loadChichenCompleteReport();if(p.id==='nanmadol')loadNanMadolCompleteReport();if(p.id==='angkor')loadAngkorCompleteReport();if(p.id==='derinkuyu')loadDerinkuyuCompleteReport();if(p.id==='mohenjo')loadMohenjoCompleteReport()}
 
 async function loadSetiCompleteReport(){
@@ -1310,14 +1374,14 @@ function createDetailMap(){
   if(!enabled)return;
   const from=z,to=clip(target,2.5,19);
   if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){z=to;queueRender();return}
-  const begin=performance.now(),duration=Math.min(2600,1150+Math.abs(to-from)*150);
+  const begin=performance.now(),duration=Math.min(3400,1650+Math.abs(to-from)*185);
   function advance(now){
    if(!enabled)return;
    const t=Math.min(1,(now-begin)/duration),ease=t*t*(3-2*t);
    z=from+(to-from)*ease;
    queueRender();
    if(t<1)flightFrame=requestAnimationFrame(advance);
-   else flightFrame=0;
+   else{flightFrame=0;finishAtlasJourney()}
   }
   flightFrame=requestAnimationFrame(advance);
  }
@@ -1345,7 +1409,7 @@ function createDetailMap(){
     stage.classList.add('atlas-globe-leaving');
     clearTimeout(handoffTimer);
     handoffTimer=setTimeout(()=>{
-      if(enabled&&firstReady){stage.classList.add('hidden');stage.classList.remove('atlas-globe-leaving');if(pendingZoom!==null){const target=pendingZoom;pendingZoom=null;smoothZoomTo(target)}}
+      if(enabled&&firstReady){stage.classList.add('hidden');stage.classList.remove('atlas-globe-leaving');if(pendingZoom!==null){const target=pendingZoom;pendingZoom=null;smoothZoomTo(target)}else finishAtlasJourney()}
     },atlasHandoffDuration());
   }));
   status.textContent='SATÉLITE · DESLIZA Y ACERCA';status.classList.add('quiet');
@@ -1446,7 +1510,7 @@ function createDetailMap(){
  }
  function exit(quiet=false){
   const wasVisible=firstReady;
-  enabled=false;clearTimeout(deadline);clearTimeout(loadPaintTimer);clearTimeout(handoffTimer);cancelAnimationFrame(renderFrame);cancelAnimationFrame(flightFrame);renderFrame=0;flightFrame=0;pendingZoom=null;drag.clear();loadPaintTimer=null;document.body.classList.remove('atlas-detail-active');
+  enabled=false;finishAtlasJourney();clearTimeout(deadline);clearTimeout(loadPaintTimer);clearTimeout(handoffTimer);cancelAnimationFrame(renderFrame);cancelAnimationFrame(flightFrame);renderFrame=0;flightFrame=0;pendingZoom=null;drag.clear();loadPaintTimer=null;document.body.classList.remove('atlas-detail-active');
   const stage=$('#atlas-globe-stage');
   const reset=()=>{el.classList.add('hidden');el.classList.remove('has-tiles','dragging','atlas-detail-returning');for(const t of tiles.values())t.img.remove();tiles.clear();for(const b of detailButtons.values())b.remove();detailButtons.clear();firstReady=false;firstTileTime=0;};
   if(quiet){reset();mode.textContent='MAPA';note.textContent='GIRA EL PLANETA · TOCA UN DESTINO';return}
@@ -1469,9 +1533,9 @@ function createDetailMap(){
  function enter(p,zoom=3){
   if(!p)return;
   // Si el mapa ya está abierto, reposicionar sin reiniciar teselas ni la transición.
-  if(enabled){if(firstReady){lat=clip(p.lat,-83,83);lon=wrap(p.lon);smoothZoomTo(zoom)}return}
+  if(enabled){if(firstReady){const duration=Math.min(3400,1650+Math.abs(zoom-z)*185);if(Math.abs(zoom-z)>2)beginAtlasJourney(p,duration);lat=clip(p.lat,-83,83);lon=wrap(p.lon);smoothZoomTo(zoom)}return}
   clearTimeout(handoffTimer);clearTimeout(loadPaintTimer);clearTimeout(deadline);
-  enabled=true;lat=clip(p.lat,-83,83);lon=wrap(p.lon);pendingZoom=zoom>5?clip(zoom,2.5,19):null;z=pendingZoom!==null?3.4:clip(zoom,2.5,19);firstReady=false;firstTileTime=0;loadPaintTimer=null;document.body.classList.add('atlas-detail-active');status.classList.remove('quiet');
+  enabled=true;lat=clip(p.lat,-83,83);lon=wrap(p.lon);pendingZoom=zoom>5?clip(zoom,2.5,19):null;if(pendingZoom!==null)beginAtlasJourney(p,3900);z=pendingZoom!==null?3.4:clip(zoom,2.5,19);firstReady=false;firstTileTime=0;loadPaintTimer=null;document.body.classList.add('atlas-detail-active');status.classList.remove('quiet');
   const stage=$('#atlas-globe-stage');
   stage.classList.remove('hidden','atlas-globe-leaving','atlas-globe-arriving');
   el.classList.remove('hidden','has-tiles','atlas-detail-returning');
@@ -1479,10 +1543,10 @@ function createDetailMap(){
   status.textContent='ACERCÁNDONOS AL DESTINO…';render();
   deadline=setTimeout(()=>{if(enabled&&!firstReady){exit();note.textContent='SIN CONEXIÓN A MAPA DETALLADO · USA EL GLOBO O LA BÚSQUEDA'}},13000);
  }
- function zoom(by){if(!enabled)return;if(z+by<2.5){exit();return}cancelAnimationFrame(flightFrame);flightFrame=0;pendingZoom=null;z=clip(z+by,2.5,19);queueRender()}
+ function zoom(by){if(!enabled)return;if(z+by<2.5){exit();return}finishAtlasJourney();cancelAnimationFrame(flightFrame);flightFrame=0;pendingZoom=null;z=clip(z+by,2.5,19);queueRender()}
  function pan(dx,dy){if(!enabled)return;const level=Math.floor(z),scale=Math.pow(2,z-level),p=merc(lon,lat,level),q=unmerc(p.x-dx/scale,p.y-dy/scale,level);
   lon=q.lon;lat=clip(q.lat,-83,83);queueRender();}
- el.addEventListener('pointerdown',e=>{if(!enabled||e.target.closest('button'))return;e.preventDefault();el.setPointerCapture(e.pointerId);drag.set(e.pointerId,{x:e.clientX,y:e.clientY});el.classList.add('dragging')});
+ el.addEventListener('pointerdown',e=>{if(!enabled||e.target.closest('button'))return;finishAtlasJourney();e.preventDefault();el.setPointerCapture(e.pointerId);drag.set(e.pointerId,{x:e.clientX,y:e.clientY});el.classList.add('dragging')});
  el.addEventListener('pointermove',e=>{
   const prev=drag.get(e.pointerId);if(!prev)return;
   e.preventDefault();
