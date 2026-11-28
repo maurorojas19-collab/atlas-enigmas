@@ -781,7 +781,24 @@ map.on('sourcedata',e=>{
  }));
  $('#map-mode-note').textContent='SATÉLITE · DESLIZA Y HAZ PINZA PARA ACERCAR';
 });map.on('load',()=>{for(let p of places){let b=document.createElement('button');b.className='map-place'+(p.visited?' visited':'');const label=document.createElement('span');label.className='atlas-marker-label';label.textContent=shortPlaceName(p);label.setAttribute('aria-hidden','true');b.appendChild(label);b.setAttribute('aria-label','Explorar '+p.name);b.title=p.name;b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();const group=mapPinGroups.get(p.id);if(group?.length>1)openNearbyChooser(group);else selectPlace(p,map.getZoom()<3.8)});new maplibregl.Marker({element:b,anchor:'center'}).setLngLat([p.lon,p.lat]).addTo(map);markers.push({p,el:b})}mapReady=true;scheduleMapPinGroups();map.on('move',()=>{scheduleMapPinGroups();const named=map.getZoom()>=3.8;document.body.classList.toggle('atlas-zoomed',named);if(!window.atlasDetail?.active())$('#map-mode-note').textContent=named?'TOCA EL NOMBRE DE UN LUGAR PARA EXPLORAR':'SATÉLITE · DESLIZA Y ACERCA'});map.on('zoomend',scheduleMapPinGroups);});map.on('error',e=>{console.warn('Map tile or style unavailable',e?.error?.message||e)})}catch(err){console.warn(err);document.body.classList.add('offline-globe')}}
-function flyTo(p,zoom=4){if(map && $('#atlas-globe-stage').classList.contains('hidden')){if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)map.jumpTo({center:[p.lon,p.lat],zoom});else map.flyTo({center:[p.lon,p.lat],zoom,speed:1.1,curve:1.12,maxDuration:1550,essential:false})}else if(window.atlasDetail?.active())atlasDetail.enter(p,zoom);else if(window.atlasFallback)atlasFallback.focus(p)}
+function flyTo(p,zoom=4){
+ if(!p)return;
+ if(map&&$('#atlas-globe-stage').classList.contains('hidden')){
+  const target=[p.lon,p.lat],reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(reduced){map.jumpTo({center:target,zoom});return}
+  const center=map.getCenter();
+  const longitudeGap=Math.abs(((p.lon-center.lng+540)%360)-180);
+  const latitudeGap=Math.abs(p.lat-center.lat);
+  const zoomGap=Math.abs(zoom-map.getZoom());
+  const longJourney=longitudeGap>28||latitudeGap>20;
+  const duration=zoomGap>5?2300:(longJourney?2050:1450);
+  const easing=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2;
+  // MapLibre maxDuration can make a long flight instantaneous: use explicit duration.
+  if(longJourney)map.flyTo({center:target,zoom,duration,curve:1.16,easing,essential:false});
+  else map.easeTo({center:target,zoom,duration,easing,essential:false});
+ }else if(window.atlasDetail?.active())atlasDetail.enter(p,zoom);
+ else if(window.atlasFallback)atlasFallback.focus(p);
+}
 function selectPlace(p,fly=true){closeNearbyChooser();selected=p;markers.forEach(m=>m.el.classList.toggle('active',m.p.id===p.id));$('#preview').classList.add('open');setArticleLink('#preview-direct-link',p);$('#hero-copy').style.opacity='0';$('#preview-index').textContent='EXPOSICIÓN '+p.vol+' / '+places.length+(tellusFullReports.has(p.id)?' · CRÓNICA COMPLETA':' · FICHA INTRODUCTORIA');$('#preview-title').textContent=p.name;$('#preview-lead').textContent=p.subtitle+'. '+p.lead;$('#preview-region').textContent=p.country+' · '+p.location;$('#preview-visited').textContent=p.visited?'● YA VISITASTE ESTE LUGAR':'';let im=$('#preview-image');im.src=photoUrl(p.image,1100);im.alt='Vista de '+p.name;im.onerror=()=>{im.alt='Fotografía de archivo no disponible';im.style.display='none'};im.onload=()=>im.style.display='block';if(fly)flyTo(p,4.6);scheduleMapPinGroups();if(window.atlasFallback && !$('#atlas-globe-stage').classList.contains('hidden'))atlasFallback.mark();if(window.atlasDetail?.active())window.atlasDetail.refresh();updatePersonalControls()}
 function resetPreview(){$('#preview').classList.remove('open');$('#hero-copy').style.opacity='1';markers.forEach(m=>m.el.classList.remove('active'))}
 
@@ -1229,15 +1246,40 @@ function createFallbackGlobe(){
  }
  function resize(){const n=clamp(Math.round(host.getBoundingClientRect().width*Math.min(devicePixelRatio||1,1.2)),210,430);if(n!==canvas.width){canvas.width=n;canvas.height=n}draw()}
  function focus(p){state.lon=wrap(p.lon);state.lat=clamp(p.lat,-75,75);state.z=1.09;draw()}
- function zoomBy(k){state.z=clamp(state.z*k,.83,1.42);draw();if(state.z>=1.28 && window.atlasDetail && (!map || !host.classList.contains('hidden'))){atlasDetail.enter({lat:state.lat,lon:state.lon},3.25);state.z=1.08}}
+ function handOffDetail(){
+  if(state.z<1.29||!window.atlasDetail||window.atlasDetail.active())return;
+  if(map&&host.classList.contains('hidden'))return;
+  // Keep the globe at the same scale until the geographic tiles take over.
+  atlasDetail.enter({lat:state.lat,lon:state.lon},2.75);
+ }
+ function zoomBy(k){
+  if(window.atlasDetail?.active())return;
+  state.z=clamp(state.z*k,.83,1.42);
+  draw();handOffDetail();
+ }
  const contacts=new Map();let dragStart=null;
  canvas.addEventListener('pointerdown',e=>{e.preventDefault();canvas.setPointerCapture(e.pointerId);contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});dragStart={x:e.clientX,y:e.clientY}});
  canvas.addEventListener('pointermove',e=>{
-  const prev=contacts.get(e.pointerId);if(!prev)return;e.preventDefault();
-  if(contacts.size===1){const dx=e.clientX-prev.x,dy=e.clientY-prev.y;state.lon=wrap(state.lon-dx*.48/state.z);state.lat=clamp(state.lat+dy*.43/state.z,-76,76)}
-  else{const other=[...contacts.entries()].find(([id])=>id!==e.pointerId)?.[1];if(other){let d=Math.hypot(e.clientX-other.x,e.clientY-other.y),old=Math.hypot(prev.x-other.x,prev.y-other.y);if(old>8){state.z=clamp(state.z*d/old,.83,1.42);if(state.z>=1.28&&window.atlasDetail){atlasDetail.enter({lat:state.lat,lon:state.lon},3.25);state.z=1.08}}}}
+  const prev=contacts.get(e.pointerId);
+  if(!prev)return;
+  e.preventDefault();
+  if(window.atlasDetail?.active())return;
+  if(contacts.size===1){
+   const dx=e.clientX-prev.x,dy=e.clientY-prev.y;
+   state.lon=wrap(state.lon-dx*.48/state.z);
+   state.lat=clamp(state.lat+dy*.43/state.z,-76,76);
+  }else{
+   const other=[...contacts.entries()].find(([id])=>id!==e.pointerId)?.[1];
+   if(other){
+    const distance=Math.hypot(e.clientX-other.x,e.clientY-other.y);
+    const priorDistance=Math.hypot(prev.x-other.x,prev.y-other.y);
+    if(priorDistance>8)state.z=clamp(state.z*distance/priorDistance,.83,1.42);
+   }
+  }
   contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  if(state.frame)cancelAnimationFrame(state.frame);state.frame=requestAnimationFrame(draw);
+  if(state.frame)cancelAnimationFrame(state.frame);
+  state.frame=requestAnimationFrame(draw);
+  handOffDetail();
  });
  for(const ev of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(ev,e=>contacts.delete(e.pointerId));
  canvas.addEventListener('wheel',e=>{e.preventDefault();zoomBy(e.deltaY<0?1.12:1/1.12)},{passive:false});
@@ -1258,11 +1300,27 @@ function createDetailMap(){
  credit.id='detail-credit';credit.className='detail-credit';credit.textContent='Sentinel-2 cloudless © EOX / Copernicus';credit.setAttribute('aria-label','Créditos de la cartografía');
  el.replaceChildren(tileLayer,pinLayer,status,credit);
  const tiles=new Map(),drag=new Map(),detailButtons=new Map();
- let enabled=false,lat=12,lon=29,z=3,firstReady=false,deadline=null,loadPaintTimer=null,handoffTimer=null,firstTileTime=0,renderFrame=0;
+ let enabled=false,lat=12,lon=29,z=3,firstReady=false,deadline=null,loadPaintTimer=null,handoffTimer=null,firstTileTime=0,renderFrame=0,flightFrame=0,pendingZoom=null;
  const clip=(v,a,b)=>Math.min(b,Math.max(a,v)),wrap=v=>((v+540)%360)-180;
  const world=zoom=>256*Math.pow(2,zoom);
  const merc=(lo,la,zoom)=>{const a=clip(la,-85.05,85.05)*Math.PI/180,n=world(zoom);return{x:(lo+180)/360*n,y:(1-Math.asinh(Math.tan(a))/Math.PI)/2*n}};
  const unmerc=(x,y,zoom)=>{const n=world(zoom);return{lon:wrap(x/n*360-180),lat:180/Math.PI*Math.atan(Math.sinh(Math.PI*(1-2*y/n)))}};
+ function smoothZoomTo(target){
+  cancelAnimationFrame(flightFrame);flightFrame=0;
+  if(!enabled)return;
+  const from=z,to=clip(target,2.5,19);
+  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches){z=to;queueRender();return}
+  const begin=performance.now(),duration=Math.min(2600,1150+Math.abs(to-from)*150);
+  function advance(now){
+   if(!enabled)return;
+   const t=Math.min(1,(now-begin)/duration),ease=t*t*(3-2*t);
+   z=from+(to-from)*ease;
+   queueRender();
+   if(t<1)flightFrame=requestAnimationFrame(advance);
+   else flightFrame=0;
+  }
+  flightFrame=requestAnimationFrame(advance);
+ }
  function showDetails(){
   if(!enabled||firstReady)return;
   if(!firstTileTime)firstTileTime=performance.now();
@@ -1287,7 +1345,7 @@ function createDetailMap(){
     stage.classList.add('atlas-globe-leaving');
     clearTimeout(handoffTimer);
     handoffTimer=setTimeout(()=>{
-      if(enabled&&firstReady){stage.classList.add('hidden');stage.classList.remove('atlas-globe-leaving')}
+      if(enabled&&firstReady){stage.classList.add('hidden');stage.classList.remove('atlas-globe-leaving');if(pendingZoom!==null){const target=pendingZoom;pendingZoom=null;smoothZoomTo(target)}}
     },atlasHandoffDuration());
   }));
   status.textContent='SATÉLITE · DESLIZA Y ACERCA';status.classList.add('quiet');
@@ -1388,7 +1446,7 @@ function createDetailMap(){
  }
  function exit(quiet=false){
   const wasVisible=firstReady;
-  enabled=false;clearTimeout(deadline);clearTimeout(loadPaintTimer);clearTimeout(handoffTimer);cancelAnimationFrame(renderFrame);renderFrame=0;drag.clear();loadPaintTimer=null;document.body.classList.remove('atlas-detail-active');
+  enabled=false;clearTimeout(deadline);clearTimeout(loadPaintTimer);clearTimeout(handoffTimer);cancelAnimationFrame(renderFrame);cancelAnimationFrame(flightFrame);renderFrame=0;flightFrame=0;pendingZoom=null;drag.clear();loadPaintTimer=null;document.body.classList.remove('atlas-detail-active');
   const stage=$('#atlas-globe-stage');
   const reset=()=>{el.classList.add('hidden');el.classList.remove('has-tiles','dragging','atlas-detail-returning');for(const t of tiles.values())t.img.remove();tiles.clear();for(const b of detailButtons.values())b.remove();detailButtons.clear();firstReady=false;firstTileTime=0;};
   if(quiet){reset();mode.textContent='MAPA';note.textContent='GIRA EL PLANETA · TOCA UN DESTINO';return}
@@ -1411,9 +1469,9 @@ function createDetailMap(){
  function enter(p,zoom=3){
   if(!p)return;
   // Si el mapa ya está abierto, reposicionar sin reiniciar teselas ni la transición.
-  if(enabled){if(firstReady){lat=clip(p.lat,-83,83);lon=wrap(p.lon);z=clip(zoom,2.5,19);queueRender()}return}
+  if(enabled){if(firstReady){lat=clip(p.lat,-83,83);lon=wrap(p.lon);smoothZoomTo(zoom)}return}
   clearTimeout(handoffTimer);clearTimeout(loadPaintTimer);clearTimeout(deadline);
-  enabled=true;lat=clip(p.lat,-83,83);lon=wrap(p.lon);z=clip(zoom,2.5,19);firstReady=false;firstTileTime=0;loadPaintTimer=null;document.body.classList.add('atlas-detail-active');status.classList.remove('quiet');
+  enabled=true;lat=clip(p.lat,-83,83);lon=wrap(p.lon);pendingZoom=zoom>5?clip(zoom,2.5,19):null;z=pendingZoom!==null?3.4:clip(zoom,2.5,19);firstReady=false;firstTileTime=0;loadPaintTimer=null;document.body.classList.add('atlas-detail-active');status.classList.remove('quiet');
   const stage=$('#atlas-globe-stage');
   stage.classList.remove('hidden','atlas-globe-leaving','atlas-globe-arriving');
   el.classList.remove('hidden','has-tiles','atlas-detail-returning');
@@ -1421,7 +1479,7 @@ function createDetailMap(){
   status.textContent='ACERCÁNDONOS AL DESTINO…';render();
   deadline=setTimeout(()=>{if(enabled&&!firstReady){exit();note.textContent='SIN CONEXIÓN A MAPA DETALLADO · USA EL GLOBO O LA BÚSQUEDA'}},13000);
  }
- function zoom(by){if(!enabled)return;if(z+by<2.5){exit();return}z=clip(z+by,2.5,19);queueRender()}
+ function zoom(by){if(!enabled)return;if(z+by<2.5){exit();return}cancelAnimationFrame(flightFrame);flightFrame=0;pendingZoom=null;z=clip(z+by,2.5,19);queueRender()}
  function pan(dx,dy){if(!enabled)return;const level=Math.floor(z),scale=Math.pow(2,z-level),p=merc(lon,lat,level),q=unmerc(p.x-dx/scale,p.y-dy/scale,level);
   lon=q.lon;lat=clip(q.lat,-83,83);queueRender();}
  el.addEventListener('pointerdown',e=>{if(!enabled||e.target.closest('button'))return;e.preventDefault();el.setPointerCapture(e.pointerId);drag.set(e.pointerId,{x:e.clientX,y:e.clientY});el.classList.add('dragging')});
